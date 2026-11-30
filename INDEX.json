@@ -1,7 +1,7 @@
 {
   "schema": "index/v1",
   "project": "HarmOs-Win",
-  "updated_at": "2026-11-17T19:46:00+08:00",
+  "updated_at": "2026-11-30T20:45:00+08:00",
   "usage": "Search entries[].keys (Chinese or English), then open entries[].path and look for entries[].symbol",
   "entries": [
     {

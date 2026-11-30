@@ -21,6 +21,7 @@ import { pasteboard, BusinessError } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
 import { receiveImageOnce } from '../common/ImageLink';
+import { savePngToAlbum } from './AlbumSaver';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 const DOMAIN: number = 0x0A01;
@@ -45,6 +46,14 @@ export default class ClipSetAbility extends UIAbility {
   }
 
   private applyAndExit(want: Want): void {
+    // 存相册模式（2026-11-30 新增）：`--ps clipsave 1`
+    // 与 clipimg 的区别：那个把图写进剪贴板（粘完就没），这个落进图库成为真实文件。
+    // 必须先判断，否则会被 clipimg 的默认分支吞掉。
+    if (ClipSetAbility.wantFlag(want, 'clipsave')) {
+      this.receiveImageForAlbum();
+      return;
+    }
+
     // 图片模式（2026-11-12 新增）：`--ps clipimg 1`
     // 图片本体不走 want（base64 后几 MB，超命令行长度上限），
     // 本 ability 只负责起来后监听 18768，等 PC 连上来推 PUT。
@@ -112,6 +121,32 @@ export default class ClipSetAbility extends UIAbility {
       })
       .catch((e: BusinessError): void => {
         hilog.error(DOMAIN, TAG, `图片接收流程结束：${e.message}`);
+      })
+      .finally((): void => {
+        this.exitSoon(EXIT_DELAY_MS);
+      });
+  }
+
+  /**
+   * 存相册下行：监听 18768 收一张 PNG → 写沙箱 → 弹系统「保存」确认框 → 落进图库 → 退出。
+   *
+   * 为什么这里退出得比 clipimg 晚得多：showAssetsCreationDialog 要等用户在平板上点确认，
+   * 没有超时。用户不点，本 ability 就一直活着 —— 这是预期行为，不是卡死。
+   */
+  private receiveImageForAlbum(): void {
+    hilog.info(DOMAIN, TAG, `等待 PC 推送图片存相册（端口 18768，超时 ${IMG_RECV_TIMEOUT_MS}ms）`);
+    receiveImageOnce(IMG_RECV_TIMEOUT_MS)
+      .then((png: Uint8Array | null): Promise<string> => {
+        if (png === null || png.length === 0) {
+          return Promise.reject(new Error('no-image'));
+        }
+        return savePngToAlbum(this.context, png);
+      })
+      .then((uri: string): void => {
+        hilog.info(DOMAIN, TAG, `存相册完成 ${uri}`);
+      })
+      .catch((e: BusinessError): void => {
+        hilog.error(DOMAIN, TAG, `存相册流程结束：${e.message}`);
       })
       .finally((): void => {
         this.exitSoon(EXIT_DELAY_MS);

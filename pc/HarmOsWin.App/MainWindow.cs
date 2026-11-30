@@ -229,6 +229,12 @@ public sealed class MainWindow : Window
     private TitleIconButton? _clipDownBtn;
     private TitleIconButton? _clipUpBtn;
 
+    // 2026-11-30 新增：把电脑剪贴板里的图片存进**平板相册**（不是剪贴板）。
+    // 与 ↑ 上传的区别：↑ 写的是设备剪贴板，粘完就没；这枚写的是图库里的真实文件。
+    // 平台限制：普通签名拿不到 WRITE_IMAGEVIDEO（system_basic），所以设备端只能走
+    // showAssetsCreationDialog 弹系统确认框，用户要在平板上点一次「保存」。
+    private TitleIconButton? _albumBtn;
+
     // 标题栏的设备切换图标（key = 会话 id）。用户 2026-11-13 22:16 要求
     // 「上方状态栏设置平板和电脑的图标，点击可以切换」——比左侧栏的设备列表更顺手：
     // 不用先展开侧栏，画面看一半也能直接跳。单设备时整组隐藏（没有「切换」这回事）。
@@ -591,7 +597,7 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "HarmLink — 鸿蒙投屏";
+        Title = "HarmLink";
         // 窗口图标（2026-11-14 用户要求）：exe 的 ApplicationIcon 只管文件/任务栏，
         // 窗口左上角与 Alt+Tab 缩略图走的是 Window.Icon，必须显式给。
         try
@@ -1127,21 +1133,30 @@ public sealed class MainWindow : Window
         // ── 系统标题栏（自绘）：标题文字 + 菜单 + 帧率，右侧留给系统三大按钮 ──
         // 浅色 #F3F3F3 对齐系统栏；挂在上面的是浅底深字胶囊，跟栏融为一体，
         // 不再是两块贴在浅色底上的深色膏药。这是窗口装饰栏，不是画面内的横贯深色条带。
-        var titleRow = new StackPanel
+        // 2026-11-30：原来是横向 StackPanel，标题文字和右侧胶囊串在一行里。
+        // StackPanel 量孩子时给的是无限宽，所以窗口一窄，谁都不会缩 —— 整行直接被裁掉，
+        // 表现就是最后几枚图标贴着右边缘被切掉半个（用户抓图反馈）。
+        //
+        // 改成 Grid 两列：左边标题占 *（窗口窄时自己省略号截断），右边胶囊组占 Auto
+        // （永远拿自然宽度，绝不被挤压）。顺序也就固定为「标题 → 菜单 → 帧率 → 三枚图标」。
+        var titleRow = new Grid
         {
-            Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(11, 0, 145, 0)   // 右侧 145 DIP 避开最小化 / 最大化 / 关闭
         };
+        titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         titleRow.Children.Add(new TextBlock
         {
-            Text = "HarmLink — 鸿蒙投屏",
+            // 标题只留品牌名：窗口最小可到 480 DIP，中文副标题会把胶囊组挤出可视区。
+            Text = "HarmLink",
             FontFamily = Theme.UiFont,
             FontSize = 12,
             FontWeight = FontWeights.Medium,
             Foreground = Theme.TitleText,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 12, 0)
+            Margin = new Thickness(0, 0, 12, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis
         });
         var titleBar = new Border
         {
@@ -2014,6 +2029,19 @@ public sealed class MainWindow : Window
         _clipDownBtn.Clicked += () => _ = PullClipboardAsync(_clipDownBtn);
         barRow.Children.Add(_clipDownBtn);
 
+        // 2026-11-30：第三枚 —— 存到相册。放在两枚箭头右边，
+        // 因为它和「剪贴板」不是一类：前两枚改的是设备剪贴板，这枚落的是相册文件。
+        _albumBtn = new TitleIconButton(TitleGlyph.AlbumSave)
+        {
+            Margin = new Thickness(5, 0, 0, 0),
+            ToolTip = "存到相册（电脑剪贴板图片 → 当前设备相册）\n" +
+                      "把电脑剪贴板里的图片存成当前设备图库里的一张照片\n\n" +
+                      "「AI 悬浮助手」在运行时走常驻主进程，不弹窗、不糊屏；\n" +
+                      "没在运行时会临时拉起它的收图页面兜底（屏幕会糊一下）"
+        };
+        _albumBtn.Clicked += () => _ = SendClipboardImageToAlbumAsync();
+        barRow.Children.Add(_albumBtn);
+
         // WindowChrome 的 CaptionHeight 区域默认全被当成非客户区（点击 = 拖动窗口）。
         // 必须逐个放开命中测试，标题栏上的菜单按钮才能真正收到点击；帧率与两枚箭头同理，
         // 否则它们会在标题栏里形成「按住拖不动」的死区。
@@ -2021,6 +2049,7 @@ public sealed class MainWindow : Window
         WindowChrome.SetIsHitTestVisibleInChrome(_fpsChip, true);
         WindowChrome.SetIsHitTestVisibleInChrome(_clipUpBtn, true);
         WindowChrome.SetIsHitTestVisibleInChrome(_clipDownBtn, true);
+        WindowChrome.SetIsHitTestVisibleInChrome(_albumBtn, true);
 
         // 浅色胶囊不做淡显：82% 不透明度会让它在 #F3F3F3 上发白发脏，
         // 所以这里只是给标题栏内的两枚胶囊裹一层容器，不再挂 hover 透明度。
@@ -2033,7 +2062,8 @@ public sealed class MainWindow : Window
             Background = null
         };
         _topBar = host;
-        // 挂在标题栏 StackPanel 里，不再作为画面行的浮层。
+        // 挂在标题栏里（现在是两列 Grid）；胶囊组固定落在右列 Auto，永不被压缩。
+        Grid.SetColumn(host, 1);
         titleRow.Children.Add(host);
 
         var panel = new StackPanel { Margin = new Thickness(6) };
@@ -2084,6 +2114,9 @@ public sealed class MainWindow : Window
             () => $"↑ 上传剪贴板到 {ActiveDeviceName()}");
         AddItem("↓ 下载当前设备剪贴板", () => _ = PullClipboardAsync(_clipDownBtn),
             () => $"↓ 下载 {ActiveDeviceName()} 剪贴板");
+        // 存到相册（2026-11-30）：与上面两枚剪贴板动作并列，但落点是图库文件。
+        AddItem("▣ 剪贴板图片存到相册", () => _ = SendClipboardImageToAlbumAsync(),
+            () => $"▣ 剪贴板图片存到 {ActiveDeviceName()} 相册");
         // 键盘直通（2026-11-14）：投屏窗口里的按键直接敲进设备当前输入框。
         // 走 uitest（走设备 IME，中文可用），要求先在画面点过输入框提供锚点。
         // 默认开；关掉后按键完全不外发，适合「只想看画面、要按 F11/Esc 之外的快捷键」的场景。
@@ -3023,6 +3056,190 @@ public sealed class MainWindow : Window
         {
             SetStatus($"[上传] 图片发送异常：{e.Message}");
             return true;
+        }
+        finally
+        {
+            _clipSendBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// 把电脑剪贴板里的图片存成「当前设备相册」里的一张照片（2026-11-30 新增）。
+    ///
+    /// 与 <see cref="TrySendClipboardImageAsync"/> 的区别：
+    ///   那个是写设备**剪贴板**（粘完就没了），这个是落进**图库**成为真实文件。
+    ///
+    /// 平台约束（决定了为什么用户必须在平板上再点一下）：
+    ///   `ohos.permission.WRITE_IMAGEVIDEO` 是 system_basic + user_grant + ACL 使能，
+    ///   普通 debug 签名（apl=normal / acls=[]）声明了会装机失败，运行时必然 -1。
+    ///   官方替代只有两条：安全控件 SaveButton（必须有界面点击）、
+    ///   showAssetsCreationDialog（系统弹框，用户点一下确认）。两者都躲不开人工确认。
+    ///   这里选 showAssetsCreationDialog —— 它能在无窗口 ability 里调用，不要求先画界面。
+    /// </summary>
+    private async Task SendClipboardImageToAlbumAsync()
+    {
+        if (_clipSendBusy)
+        {
+            return;
+        }
+        // 端到端计时。2026-11-30：用户反馈「似乎没改善」，但日志里没有起点，
+        // 跨设备时间戳又不可比（平板与 PC 系统时钟存在约 1.08s 的固定偏移，
+        // 连续 4 次「设备已入相册」与「PC 记成功」的差值都是 1.07~1.13s，说明那是时钟差不是延迟）。
+        // 所以只信 PC 自己的 Stopwatch，分段打点，否则改完也证明不了有没有用。
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        long tClip = 0, tEnc = 0, tLaunch = 0;
+        BitmapSource? img = null;
+        try
+        {
+            if (!Clipboard.ContainsImage())
+            {
+                SetStatus("[相册] 电脑剪贴板里没有图片（先复制一张图再点这枚按钮）");
+                return;
+            }
+            img = Clipboard.GetImage();
+            tClip = sw.ElapsedMilliseconds;
+        }
+        catch (Exception e)
+        {
+            SetStatus($"[相册] 读取电脑剪贴板图片失败：{FirstLine(e.Message)}");
+            return;
+        }
+        if (img is null)
+        {
+            SetStatus("[相册] 电脑剪贴板里没有图片");
+            return;
+        }
+        if (ActivePage() is not { Streaming: true })
+        {
+            // 相机取不到 IP 才是硬条件，投没投流其实无关 —— 但没投流时 hdc 目标
+            // 往往还没解析出来，DeviceLanIp() 会返回 null，下面那条提示更准确。
+            AppLog.Info("[相册] 当前没有在投流，尝试直接解析设备 IP");
+        }
+        // 图片走设备局域网 IP 直连，必须先把 hdc 目标切到活动设备，
+        // 否则切到手机后会推进平板（ClipImagePump 按 IP 直连，不认会话）。
+        SyncInjectorToActiveDevice();
+        string devName = ActiveDeviceName();
+        string? ip = DeviceLanIp();
+        if (ip is null)
+        {
+            SetStatus($"[相册] 当前 hdc 目标不是无线地址，拿不到 {devName} 的 IP，无法保存");
+            return;
+        }
+
+        _clipSendBusy = true;
+        _albumBtn?.Flash(Theme.Accent);
+        try
+        {
+            byte[] png;
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(img));
+            using (var ms = new MemoryStream())
+            {
+                enc.Save(ms);
+                png = ms.ToArray();
+            }
+            tEnc = sw.ElapsedMilliseconds;
+            SetStatus($"[相册] 正在发送图片到{devName} {img.PixelWidth}x{img.PixelHeight}（{png.Length / 1024} KB）…");
+
+            // ── 设备端为什么要借 AI 悬浮助手 ─────────────────────────
+            // 鸿蒙把 WRITE_IMAGEVIDEO 定为 ACL 受限权限：本工程 debug 签名（p7b 的 acls 为空）
+            // 一在 module.json5 里声明就装机失败；而 com.aimate.floatball 的签名 profile
+            // 已经授予了这条 ACL，且已装在平板上。详见 AGENTS.json 的对应条目。
+            //
+            // ── 2026-11-30 的两处关键结论（别再推翻）─────────────────
+            // 1) hdc 会话是个坑：HdcSession.CommandTimeoutMs = 2500，会话一卡就死等 2.5s
+            //    再重试，实测曾让端到端拖到 10.8 秒。所以相册这条一次性命令改走
+            //    ShellDirectAsync（直接起 hdc.exe），且**绝不 await**。
+            // 2) UIAbility 一定有窗口：resize / setWindowLimits / aa --ww / hide /
+            //    appService(801，仅 PC/2in1) / 静态订阅(仅系统应用) 全试死，
+            //    所以「拉起 ability」这条路注定会糊一下屏幕（约 0.5s），只能当兜底。
+            //    真正不糊屏的是下面首选的主进程常驻监听。
+            //
+            // ── 首选：设备主进程常驻监听（无窗口，2026-11-30）──────────────
+            // 「AI 悬浮助手」开着时，它自己的**主进程**就 listen 在 18768
+            // （设备端 AlbumRelayHost.ets，在 EntryAbility.onCreate 里启动）。
+            // 于是这里只要探一下端口：
+            //   · 通 → 直接推图。不跑 hdc、不起 ability、不建窗口
+            //          ⇒ 没有系统过渡动画，屏幕不会糊，也没有 ability 冷启动的 450ms
+            //   · 不通（球没开 / 进程被回收）→ 退回下面的 UIAbility 兜底路径
+            // ProbeAsync 是纯 TCP 连接：局域网被拒是立刻 RST，通常 <5ms；
+            // 只有主机整个不可达才会耗到 400ms 上限。
+            bool relayReady = await ClipImagePump.ProbeAsync(ip);
+            System.Threading.Tasks.Task<(double ElapsedMs, string Output, bool Ok)>? launch = null;
+            string route;
+            bool ok;
+            tLaunch = sw.ElapsedMilliseconds;
+            if (relayReady)
+            {
+                // ⚠ 探活成功 ≠ 对方会读数据。鸿蒙会把「后台且无窗口」的进程冻结
+                // （实测日志：DOZE_BY_LIFECYCLE_DETECT_TIMEOUT → Freeze 20020238_com.aimate.floatball），
+                // 冻结后 listen 的内核 socket 仍在，TCP 握手照样成功，可没人 read ——
+                // PC 会一直发到超时。所以这条快路径必须用**短超时**，失败立刻退兜底。
+                ok = await ClipImagePump.PushAsync(ip, png, 2500);
+                route = "中继直推";
+                if (!ok)
+                {
+                    AppLog.Warn("[相册] 中继直推超时（应用进程可能被系统冻结），退回 ability 路径");
+                    launch = _injector.ShellDirectAsync(
+                        "aa start -b com.aimate.floatball -a AlbumSinkAbility --ps sink 1");
+                    tLaunch = sw.ElapsedMilliseconds;
+                    ok = await ClipImagePump.PushAsync(ip, png);
+                    route = "中继失败→ability";
+                }
+            }
+            else
+            {
+                // 兜底：拉起设备端「收图入相册」的入口 —— AI 悬浮助手（com.aimate.floatball）
+                // 里的 AlbumSinkAbility。它不是我们自己的 HAP：鸿蒙把 WRITE_IMAGEVIDEO 定为
+                // ACL 受限权限，本工程 debug 签名（acls 为空）声明即装机失败，而那个应用的
+                // profile 里已经授予了这条 ACL。
+                //
+                // 设备端只挂一个全屏透明空页（**不能 minimize**，否则 ArkTS 事件循环冻结、
+                // socket 回调不执行），收完这张 PNG 落库后自己 terminateSelf。
+                // 代价是系统给新窗口播的「放大 + 背景模糊」动画会让屏幕糊一下（约 0.5s），
+                // 这是非系统应用在平板上绕不开的（resize / hide / appService 全试死，
+                // 清单见 AlbumSinkAbility.ets）。
+                //
+                // ⚠ 这条 aa start **绝不能 await**：HdcSession 一卡就死等 2.5s 再重试，
+                // 实测曾让端到端拖到 10.8 秒。PushAsync 自带连接重试（60 × 50ms ≈ 3s），
+                // 天生能容忍「ability 还没起来」，所以并行扔出去即可。
+                launch = _injector.ShellDirectAsync(
+                    "aa start -b com.aimate.floatball -a AlbumSinkAbility --ps sink 1");
+                ok = await ClipImagePump.PushAsync(ip, png);
+                route = "拉起 ability";
+            }
+            long tPush = sw.ElapsedMilliseconds;
+            // 失败时才回捞 aa 的输出用于诊断；成功路径一个字都不等它。
+            string launchOut = launch is null
+                ? "未拉起（主进程常驻中继在线）"
+                : (launch.IsCompletedSuccessfully
+                    ? FirstLine(launch.Result.Output)
+                    : "（aa 尚未返回，未等待）");
+            if (ok)
+            {
+                SetStatus($"[相册] 已存入{devName}相册（{png.Length / 1024} KB，{tPush} ms）");
+                AppLog.Info($"[相册] 图片已入相册（PC→{devName}）{png.Length}B → {ip}:{ClipImagePump.Port}"
+                    + $" 路径={route} 总 {tPush}ms = 剪贴板 {tClip} + 编码 {tEnc - tClip}"
+                    + $" + 探活 {tLaunch - tEnc} + 传输 {tPush - tLaunch}");
+            }
+            else
+            {
+                AppLog.Info($"[相册] 图片下发失败（PC→{devName}）→ {ip}:{ClipImagePump.Port}"
+                    + $" 路径={route} 总 {tPush}ms = 剪贴板 {tClip} + 编码 {tEnc - tClip}"
+                    + $" + 探活 {tLaunch - tEnc} + 传输 {tPush - tLaunch}"
+                    + $" aa={launchOut}");
+                SetStatus($"[相册] 发送失败：{devName} 上需先装好「AI 悬浮助手」并授予相册权限");
+            }
+            // 兜底观察：即便失败路径没走到，也不让这个任务变成「未观察异常」。
+            if (launch is not null)
+            {
+                _ = launch.ContinueWith(static t => _ = t.Exception,
+                    System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+            }
+        }
+        catch (Exception e)
+        {
+            SetStatus($"[相册] 保存异常：{e.Message}");
         }
         finally
         {

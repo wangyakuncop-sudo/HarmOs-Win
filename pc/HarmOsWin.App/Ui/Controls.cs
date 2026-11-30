@@ -817,7 +817,9 @@ internal enum TitleGlyph
     /// <summary>手机（窄高矩形 + 底部横线）。2026-11-13 用于标题栏的设备切换。</summary>
     Phone,
     /// <summary>平板（宽矩形 + 顶部横线）。与手机靠「长宽比」区分，一眼能认。</summary>
-    Tablet
+    Tablet,
+    /// <summary>存到相册（相框 + 框内向下箭头）。2026-11-30 新增，与 Download 靠「外面加一圈相框」区分。</summary>
+    AlbumSave
 }
 
 /// <summary>
@@ -864,6 +866,9 @@ internal sealed class TitleIconButton : Border
             // 靠画面比例判断不可靠，这里直接画成两种体量。
             TitleGlyph.Phone => "M4.6,1.2 H9.0 V12.2 H4.6 Z M6.0,10.6 H7.6",
             TitleGlyph.Tablet => "M1.6,2.4 H12.0 V11.0 H1.6 Z M6.2,3.7 H7.4",
+            // 存到相册：外层是「一张照片」的边框，框内一支向下的箭头 = 落进相册。
+            // 与 Download 的纯箭头区分：多一圈相框，14px 下第一眼就不会认混。
+            TitleGlyph.AlbumSave => "M1.6,2.6 H12.0 V11.9 H1.6 Z M6.8,4.6 V8.2 M4.9,6.4 L6.8,8.4 L8.7,6.4",
             _ => "M1.44,3.24 H10.56 V13.2 H1.44 Z M4.08,3.24 V1.32 H7.92 V3.24"
         };
         _glyph = new Path

@@ -9,7 +9,7 @@
 #
 # 设备（端口动态，重启或开关无线调试后会变）：
 #   tablet  192.168.1.100  默认 38803
-#   phone   192.168.1.102  默认 40663   （用户 2026-11-16 18:18 最终裁定）
+#   phone   192.168.1.103  端口动态   （手机 WLAN 已设静态 IP=103，2026-11-17 确认；102 是 PC 自己）
 #
 # 模式：
 #   wireless（默认，INV-01）  自动 tconn 到 IP:port
@@ -58,7 +58,7 @@ LOCK_DIR="$STATE_DIR/.lock"
 mkdir -p "$LOCAL_DIR" "$STATE_DIR"
 
 TABLET_IP="192.168.1.100"
-PHONE_IP="192.168.1.102"
+PHONE_IP="192.168.1.103"
 USB_TARGET="${HDCW_USB_TARGET:-6MFBB25C03202906}"
 
 # 当前设备（默认 tablet）

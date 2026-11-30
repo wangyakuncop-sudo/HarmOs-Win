@@ -28,6 +28,16 @@ public static class ClipImagePump
 
     private const int ConnectRetry = 20;
     private const int ConnectRetryGapMs = 150;
+
+    /// <summary>
+    /// 推送方向专用：间隔压到 50ms、次数提到 60。
+    /// 2026-11-30 21:13 起 PC 侧把 `aa start` 改成不等返回（并行发），
+    /// 于是这里要自己扛住「ability 冷启动 + aa start 在 hdc 闸门后排队的全部时间」。
+    /// 局域网 connect 被拒几乎是立刻返回（ECONNREFUSED &lt; 5ms），
+    /// 所以 60 × 50ms ≈ 3s 是真实等待窗口，比原来的 20 × 150ms = 3s 首连快 1/3。
+    /// </summary>
+    private const int PushRetry = 60;
+    private const int PushRetryGapMs = 50;
     private const int MaxImageBytes = 24 * 1024 * 1024;
 
     /// <summary>
@@ -96,6 +106,35 @@ public static class ClipImagePump
     }
 
     /// <summary>
+    /// 快速探活：目标端口有没有人在监听。2026-11-30 方案 A 新增。
+    ///
+    /// 用途：设备上的常驻中继（AppServiceExtensionAbility）如果已经在跑，就直接推图，
+    /// 完全不用跑 hdc、也不用拉起那个带透明窗口的 UIAbility（也就没有整屏模糊）。
+    ///
+    /// 为什么不复用 PushAsync 的重试：那条要 3 秒才认输，探活只需要知道「现在通不通」，
+    /// 400ms 足够（局域网内 connect 被拒是毫秒级返回）。
+    /// </summary>
+    public static async Task<bool> ProbeAsync(string deviceIp, int timeoutMs = 400)
+    {
+        using var cts = new CancellationTokenSource(timeoutMs);
+        TcpClient? tcp = null;
+        try
+        {
+            tcp = new TcpClient();
+            await tcp.ConnectAsync(deviceIp, Port, cts.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+        finally
+        {
+            tcp?.Dispose();
+        }
+    }
+
+    /// <summary>
     /// 把一张 PNG 推给设备。设备侧由 ClipSetAbility 拉起后监听固定端口，
     /// 所以这里必须容忍「能力还没起来」的那几百毫秒，靠重试连上。
     /// </summary>
@@ -109,7 +148,7 @@ public static class ClipImagePump
         TcpClient? tcp = null;
         try
         {
-            tcp = await ConnectAsync(deviceIp, cts.Token).ConfigureAwait(false);
+            tcp = await ConnectAsync(deviceIp, cts.Token, PushRetry, PushRetryGapMs).ConfigureAwait(false);
             if (tcp is null)
             {
                 return false;
@@ -138,9 +177,10 @@ public static class ClipImagePump
         }
     }
 
-    private static async Task<TcpClient?> ConnectAsync(string ip, CancellationToken ct)
+    private static async Task<TcpClient?> ConnectAsync(string ip, CancellationToken ct,
+        int retry = ConnectRetry, int gapMs = ConnectRetryGapMs)
     {
-        for (int i = 0; i < ConnectRetry; i++)
+        for (int i = 0; i < retry; i++)
         {
             if (ct.IsCancellationRequested)
             {
@@ -160,7 +200,7 @@ public static class ClipImagePump
                 tcp.Dispose();
                 try
                 {
-                    await Task.Delay(ConnectRetryGapMs, ct).ConfigureAwait(false);
+                    await Task.Delay(gapMs, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {

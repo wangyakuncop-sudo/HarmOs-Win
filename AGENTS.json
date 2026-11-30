@@ -1,7 +1,7 @@
 {
   "doc": {
     "id": "AGENTS_HARMOS_WIN",
-    "version": "1.28.0",
+    "version": "1.30.0",
     "format": "json",
     "purpose": "machine-readable engineering contract for AI agents modifying HarmOs-Win (HarmonyOS screen mirroring to Windows)",
     "last_verified": "2026-11-17T19:46:00+08:00",
@@ -9,7 +9,7 @@
     "language": "zh-CN",
     "priority": "source code > this file; if conflict, fix this file immediately",
     "progress_file": "PROGRESS.json (session resume state; read after this file)",
-    "last_updated": "2026-11-17"
+    "last_updated": "2026-11-30"
   },
   "protocol": {
     "index_file": "INDEX.json",
@@ -93,7 +93,7 @@
       "accessibility_service_registration": "NEXT-07 落地：module.json5 声明 extensionAbilities(type=accessibility, name=LowFreqAccessibility, metadata ohos.accessibleability→accessibility_config.json[retrieve,gesture])；装机成功，bm dump 确认 extensionTypeName=accessibility、独立进程 com.harmos.mirror:accessibility",
       "accessibility_cli_unavailable": "本机 ROM /system/bin 无 accessibility 命令，官方文档的 'accessibility enable -a ... -b ... -c rg' 不可用；只能由用户在 设置→辅助功能→扩展服务→已安装的服务 手动开启（安全提醒需本人勾选）",
       "gate06_baseline": "GATE-06 基线 03:13：握手 PASS、8/8 CONTROL ACK、8/8 CMD_INJECT_RESULT 回传，stage 分布 4×5 点击 + 1/2/3 三键正确；全部 errCode=-2（本地桥 250ms 无响应）、serviceConnected=false、端到端 p50=291.63ms / p95=430.25ms。证明探针链路通，唯一缺口是无障碍服务未开启",
-      "gate06_arkts_warn": "HAP 7 条 ArkTS WARN：1 既有 ScreenCaptureProbe syscap + 3 InputInjector CONTROL_DEVICE 权限告警 + 3 无障碍 API deprecated(getWindowRootElement / performAction / injectGestureSync)。均属探针与 deprecated API 固有，ArkTS 严格模式禁用 @ts-ignore，如实记录",
+      "gate06_arkts_warn": "HAP 7 条 ArkTS WARN：1 既有 ScreenCaptureProbe syscap + 3 InputInjector CONTROL_DEVICE 权限告警 + 3 无障碍 API deprecated(getWindowRootElement / performAction / injectGestureSync)。均属探针与 deprecated API 固有，ArkTS 严格模式禁用 @ts-ignore，如实记录。**2026-11-30 用户「执行2」正式拍板：7 条长期接受，永久销项，不再列为待办/阻塞。**",
       "gate02_live": {
         "date": "2026-11-08",
         "transport": "161 帧 / 18303513B / 15645 包，droppedFrames=0，videoLost=0，RTO=200ms",
@@ -404,8 +404,8 @@
     },
     "arkts_warns_all_unavoidable": {
       "value": "HAP 编译的 7 条 ArkTS WARN **全部不可通过改代码消除**，逐条定性如下（2026-11-09 全量核对 SDK d.ts 后确认）：\n**【A 类 · 3 条】无障碍 API 被平台整体废弃**（`accessibility/AccessibilityExtAbility.ets:81/82/86`）：\n  `getWindowRootElement` / `performAction` / `injectGestureSync` 三条的 `@deprecated since 12`。\n  **关键取证：整个 `AccessibilityExtensionContext` 在 API 12 被成批废弃**——该 d.ts 里 setTargetBundleName、  getFocusElement、getWindows、actionNames、findElement 等**全部方法**都标了 deprecated，  且 **SDK 全量搜索无任何 `@useinstead` / 无替代 API**（`injectGestureSync` 仍是 `injectGesture` 的建议替代，  它自己也 deprecated）。这不是我们写法过时，是平台把这条路封了。\n  该文件仍是产品活代码（`module.json5` 声明 extensionAbility、`SessionService` 经 `LowFreqBridge` 引用），\n  但**注入已由 uitest RPC 承担并达标**（GATE-06 p95 90.42ms），无障碍通道只是保底。\n**【B 类 · 1 条】syscap 跨设备提示**（`probe/ScreenCaptureProbe.ets:83`）：`media.AVScreenCaptureRecorder` 的 syscap\n  `SystemCapability.Multimedia.Media.AVScreenCapture` 不是全设备类型共有。官方 FAQ 的消除办法是「移除不支持的 deviceTypes」——\n  而本项目 deviceTypes 就是 `[\"phone\",\"tablet\"]`，**恰是目标设备**，不能移除。代码里已用 `canIUse` 做运行时守卫，\n  属正确写法。\n**【C 类 · 3 条】权限提示非错误**（`core/InputInjector.ets:41/43/45`）：提示需 `ohos.permission.CONTROL_DEVICE`。\n  该权限是 `system_basic` + `deviceTypes:[\"2in1\"]`，**平板/手机永远拿不到**（GATE-05 实测 reqPermissionStates=-1，见既有结论）。\n  本文件是 GATE-05 回归探针（平板 20/20 返回 801，已判死），保留只为留证，**不在产品路径**。\n**结论：这 7 条是「平台废弃 + 目标设备白名单 + 探针留证」的共同产物，不是缺陷。不要为了清零而删探针或改写 API。**",
-      "impact": "编译保持 0 error / 7 warn 的稳定状态，BUILD SUCCESSFUL。已知不会随时间恶化。若将来要真正清零：A 类需整条移除无障碍通道（建议在确认 uitest RPC 长期稳定后做）、B 类需放弃 phone 或 tablet 之一、C 类需删 GATE-05 探针——三者都以损失信息或能力为代价，不值当。",
-      "date": "2026-11-09"
+      "impact": "编译保持 0 error / 7 warn 的稳定状态，BUILD SUCCESSFUL。已知不会随时间恶化。若将来要真正清零：A 类需整条移除无障碍通道（建议在确认 uitest RPC 长期稳定后做）、B 类需放弃 phone 或 tablet 之一、C 类需删 GATE-05 探针——三者都以损失信息或能力为代价，不值当。 **2026-11-30 已拍板：长期接受，本条不再作为 open question。真正清零需删无障碍通道/删 deviceTypes/删 GATE-05 探针，均为自残，不做。**",
+      "date": "2026-11-30"
     },
     "accessibility_service_no_entry_on_rom": {
       "value": "无障碍（辅助功能）注入通道在本机 ROM **平台级不可用**，2026-11-09 完成系统级取证，比 2026-11-07 的「设置里找不到入口」这一观察更硬：\n1) 本机设置菜单叫「**关怀和无障碍**」（不是「辅助功能」），搜「无障碍」只返回一条「无障碍快捷键」，**没有「扩展服务 / 已安装的服务」列表**。\n2) **决定性证据**：`hidumper -s AccessibilityManagerService -a '-c'` 返回 **`client num: 0`** —— 系统无障碍服务里一个客户端都没注册。`-u` 显示 `accessible: 0` / `gesture: 0`；`-w` 显示 connected window 为空。\n3) 对照：应用侧登记**完全正常** —— `bm dump -n com.harmos.mirror` 里 LowFreqAccessibility `type: 4`(accessibility)、`visible: true`、`process: com.harmos.mirror:accessibility`。**问题在平台不提供挂载入口，不在应用声明。**\n4) 这与参考项目清单 §2 早在 2026-11-07 记下的「第 4 档本机 ROM 设置里无扩展服务入口 —— 三条均排除」是同一结论；本轮把它从「菜单观察」升级为「系统服务级取证」。\n5) 叠加 API 层面：整套 `AccessibilityExtensionContext` 自 API 12 起**全部方法** deprecated 且**无 useinstead**。即使换台有入口的 ROM，这条路也是被平台废弃的方向。\n**结论：注入只保留 uitest RPC 一档（PC 侧经 hdc fport）。不要再去找那个不存在的菜单，也不要再试应用内直连。\n6) **2026-11-16 21:28 用户本人最终确认（最高权威）：「我鸿蒙7系统没有这个东西，永久记住」。** 本项自此**永久销项**——不列为待办、不列为阻塞、不再向用户索要任何开启动作、不再出现在 resume / 待办清单里。鸿蒙 7 不是「入口藏得深」，是**根本没有这个能力**。**",
@@ -918,6 +918,21 @@
       "date": "2026-11-17",
       "change": "【配置注释更正：手机已静态 103，102 是 PC】用户 19:41 在手机系统设置保存静态 IP 后要求复检，19:45 答「执行」。实测：`hdc -t 192.168.1.103:40663 shell ifconfig wlan0` → `inet 192.168.1.103 Mask 255.255.255.0`；`param get const.product.model` → `HOP-AL10`；端口仍 40663（未变）。**代码零改动**，只改 `harmoswin.json` 的三处注释字段：`devices[手机].note`（原写「随机 MAC 所以 IP 会漂」→ 改为静态 103 已定案 + 102 是 PC）、`_altHostsNote`（说明 altHosts 是保险、手机静态故留空）、`_twoDeviceNote`（删掉「102/103 来回切，路由发了两个租约」的错误推断）。配置 md5 `2c1cf5cf…` → **`08b3656e4b9025af46b1782df75684ac`**（4 份副本已同步）。exe 未重新发布：`8a51e6ea…` 仍是基准，配置是外置文件，改注释不影响程序。**真机旁证（v1.27.0 自愈链首次实证）**：保存静态 IP 触发 Wi‑Fi 重连 → 手机采集流断（DATA 累计 16,600,663 B、gRPC 目标拒绝连接）→ 19:41:09 自愈：`kill -9` 残留扩展守护 62643 → `uitest start-daemon ... libscreen_casting.z.so -scale 2` → 686ms 就绪 → fport 18620 重建 → 19:41:14 h2c 重连 + 握手完成请求 IDR，**9 秒恢复，未重启 App**。另：19:35:49 启动日志显示平板 `来源=live 型号 MLR-AL00`、手机 `来源=config 型号 HOP-AL10`，双路 `CMD_STREAM ok=True`，型号闸门未误杀；设备标签「当前共 3 枚」是 `AddDeviceChip` 后、`RemovePendingDeviceUi` 前的瞬时值，最终 2 枚。",
       "basis": "用户 2026-11-17 19:41「已经保存，重新检测。192.168.1.103」+ 19:45「执行」当次授权；实测证据为 `ifconfig wlan0` / `param get const.product.model` / `hdc list targets -v` 与 `logs/startup.log` 19:35–19:41 段。"
+    },
+    {
+      "version": "1.28.1",
+      "date": "2026-11-30",
+      "change": "【治理收口 · 7 条 ArkTS WARN 正式拍板长期接受，永久销项】用户 19:10 指示「执行2」（第 1、3 项忽略）。复核三处源文件（accessibility/AccessibilityExtAbility.ets、probe/ScreenCaptureProbe.ets、core/InputInjector.ets）内容与行位均未变动，WARN 仍为 7 条：A 类 3 条无障碍 API deprecated（平台 API 12 整组废弃、SDK 全量无 @useinstead）+ B 类 1 条 syscap 跨设备提示（解除需删 phone/tablet，恰是目标设备）+ C 类 3 条 CONTROL_DEVICE 权限告警（仅 2in1，GATE-05 已判死，文件仅留证）。**代码零改动**。动作仅在治理文档层：PROGRESS.open_questions 首条改写为已拍板、risks_notes 对应条目补销项、`resume.blocked_by` 清空为 []、`resume.next_action` 的「剩余②」划线结案；AGENTS facts.measured.gate06_arkts_warn 与 facts.arkts_warns_all_unavoidable.impact 补拍板记录。**不再有阻塞项。**"
+    },
+    {
+      "version": "1.29.0",
+      "date": "2026-11-30",
+      "change": "【新功能 · 剪贴板图片存到设备相册】用户 19:28 截图要求「在这增加一个按钮，点击后把电脑上复制的图片上传到平板相册」。PC 端：TitleGlyph 新增 AlbumSave（相框+框内下箭头），标题栏 ↓ 右侧新增第三枚按钮 `_albumBtn` 并放开 WindowChrome 命中测试，新增 `SendClipboardImageToAlbumAsync()`（读剪贴板图→PNG→aa start --ps clipsave 1→ClipImagePump.PushAsync），菜单同步加「▣ 剪贴板图片存到相册」。设备端：新建 `clipset/AlbumSaver.ets`（沙箱 cacheDir 落盘 → PhotoAccessHelper.showAssetsCreationDialog 弹系统确认框 → copyFileSync 写入返回的媒体 uri → 清临时文件），ClipSetAbility 新增 clipsave 分支（置于 clipimg 之前判断）。**零新增权限**：WRITE_IMAGEVIDEO 是 system_basic+user_grant+ACL，debug 签名声明即装机失败，故走官方 showAssetsCreationDialog（免权限、需用户点一次确认）。首次编译报 `Property 'showAssetsCreationDialog' does not exist on type 'typeof photoAccessHelper'`——该 API 是 **PhotoAccessHelper 实例方法**而非模块级函数，第二参为 `PhotoCreationConfig[]`（含 fileNameExtension/photoType），已按 SDK d.ts 修正。验证：HAP BUILD SUCCESSFUL（33 tasks，签名包 2,667,943 B / 19:36）；`dotnet build` 0 警告 0 错误；`dotnet publish` 单文件。新 exe md5 **219423d0a5c4916168ada5092892ef07**（1,674,782 B），归档 `releases/HarmOsWin_album-save_20261130.exe`；桥 exe/dll 同批重编译（d45e1fd2… / 52e8d781…），与 exe 成套部署。exe 内 UTF-16LE 检得 `clipsave` 1 处、`存到相册` 2 处。**未启动 App、未真机验证弹框是否能在无窗口 ability 里弹出——这是唯一未验证点。**"
+    },
+    {
+      "version": "1.30.0",
+      "date": "2026-11-30",
+      "change": "【方案换代 · 剪贴板图片存相册改走 AIFloatBall 的 ACL 通道】用户 20:10 指示「B 太麻烦，在 HarmOS-APP/AIFloatBall 上借用这个应用看有什么方案」。**根因突破**：AIFloatBall 的签名 profile（C:/Users/W/.ohos/config/default_AIFloatBall_*.p7b）的 `acls.allowed-acls` 里**已经授予 ohos.permission.WRITE_IMAGEVIDEO 与 READ_WRITE_DOCUMENTS_DIRECTORY**，而本工程的 p7b 是 acls=[]，这就是「我们声明即装机失败、它能用」的唯一原因。且该应用**早已装在平板上**（bm dump -a 确认 com.aimate.floatball），无需新增应用。**设备端改动（AIFloatBall 工程）**：① 新增 entry/src/main/ets/albumsink/ImageSink.ets（TCP 服务端，与 ClipImagePump 同一 IMG/1 协议，端口 18768，代码与 HarmOs 的 common/ImageLink.ets 同源）；② 新增 albumsink/AlbumSinkAbility.ets（UIAbility，无 launcher 入口、loadContent 透明空页后立刻 `minimize()`，listen 收图 → PhotoAccessHelper.createAsset → fs.write → terminateSelf）；③ 新增 pages/AlbumSinkBlank.ets 并在 main_pages.json 注册；④ module.json5 声明 WRITE_IMAGEVIDEO（reason=$string:album_sink_reason）+ 注册 AlbumSinkAbility；⑤ 新增 media/album_sink_blank.png（1×1 透明）与 color/album_sink_transparent 作 startWindow，消除白屏闪烁。**走过的三条死路（都已实测排除，勿重试）**：① 「hdc 推文件到公共目录 + 路径传参」——应用 fs.statSync 报 13900002 No such file or directory（READ_WRITE_DOCUMENTS_DIRECTORY 未授予且未声明）；② 「hdc 推文件到应用沙箱」——`/data/app/el2/100/base/<bundle>/haps/entry/files` 是 0770 属主应用，shell 写不进去；③ 「改用 AppServiceExtensionAbility 免窗口」——type 必须写 `appService`（写 `service` 会 9568344 parse profile prop check error），而 appService 只能被已安装应用拉起，hdc 的 aa 以 shell 身份启动稳定报 **10107101 Permission check failed**，加 `visible:true` 也无效。**权限真相（与之前的推断不同，务必记住）**：ACL 只解决「能不能声明/申请」，**不解决是否已授予**。首次安装后 bm dump 的 reqPermissionStates 该位仍是 -1；真机跑一次 requestPermissionsFromUser 弹「允许修改你的图片和视频」、人工点「允许」后才变 0 并永久生效。该动作已于 2026-11-30 20:24 完成，install -r 覆盖安装不清权限。**PC 端改动（本工程）**：MainWindow.SendClipboardImageToAlbumAsync 的 aa start 目标从 `com.harmos.mirror/ClipSetAbility --ps clipsave 1` 换成 `com.aimate.floatball/AlbumSinkAbility --ps sink 1`；去掉「必须正在投流」的硬拦截（改为仅记日志，因为硬条件只是能解析出设备 IP）；成功文案改为「已存入{设备}相册」。**验证**：设备端三次真机落库，uri 分别为 file://media/Photo/1583/IMG_1579…、1584/IMG_1580…、1585/…（每张 19,510 B），日志依次出「权限状态 0」「窗口已最小化」「已入相册」；20:41 那次在桌面执行后截图（c2.jpeg）仍是清晰桌面，无白屏、无毛玻璃、无界面跳转。PC 端 dotnet build 0 警告 0 错误，publish 单文件 exe md5 **5b537bd378614b95bf4f1910c6bdd083**（1,674,782 B），归档 releases/HarmOsWin_album-sink_20261130.exe；桥 exe d45e1fd2… / dll 52e8d781… 本批未变。**未完成**：根目录 HarmOsWin.exe 未替换（旧进程 PID 28228 自 19:45 起运行，文件被占用），exe 仍在 tmp/pub 与 releases 里，待用户关闭 App 后覆盖。"
     }
   ]
 }

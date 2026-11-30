@@ -256,6 +256,22 @@ public sealed class InputInjector : IDisposable
         await RunAsync(command);
 
     /// <summary>
+    /// 直接起 hdc.exe 执行一条命令，**不经常驻会话**。2026-11-30 新增。
+    ///
+    /// 用途：一次性命令（如 `aa start` 拉起相册接收 ability）。
+    ///
+    /// 为什么不能用 <see cref="ShellAsync"/>：常驻会话在本机会周期性建不起来
+    /// （探针 session timeout），而 <see cref="HdcSession.RunAsync"/> 失败后要重试、
+    /// 每次还占着全局 HdcSerial 闸门。实测相册路径因此排队 **9.6 秒**才把 `aa start`
+    /// 送到设备（22.85 发出 → 32.45 才执行），用户侧表现就是「点了半天没反应」。
+    ///
+    /// 逐进程路径虽多 200ms 的 hdc 冷启动，但**耗时可预期**，不会被坏会话拖住。
+    /// 高频注入（键盘/三键）仍应走会话，别拿这个方法替换那条链路。
+    /// </summary>
+    public async Task<(double ElapsedMs, string Output, bool Ok)> ShellDirectAsync(string command) =>
+        await RunDirectHdcAsync(command).ConfigureAwait(false);
+
+    /// <summary>
     /// 对**指定 hdc target** 执行 shell 命令（不走本注入器当前绑定的那台）。
     /// 用途：双路并行里手机走自有 HAP 采集时，PC 要按它自己的 target 把它拉起来
     /// （`aa start ... --ps stream 1 --ps peerport 9011`），而 _hdcTarget 此刻可能指着平板。
